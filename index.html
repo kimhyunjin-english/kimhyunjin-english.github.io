@@ -80,6 +80,8 @@
     .then(function (page) {
       done = true; clearTimeout(timer);
       if (page.indexOf('\n') < 0 || page.indexOf('<html') < 0) throw new Error('bad');
+      // 삭제·퇴원한 학생 링크: 저장해 둔 옛 화면을 지우고 바로 '없는 링크' 화면으로
+      if (page.slice(0, page.indexOf('\n')) === '학습 현황') { try { localStorage.removeItem(KEY); } catch (e) {} show(page); return; }
       try { localStorage.setItem(KEY, page); } catch (e) {}
       if (!shown) show(page);
       else if (page !== shown) { if (!touched) show(page); else bar(page); }
