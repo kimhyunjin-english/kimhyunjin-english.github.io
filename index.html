@@ -37,56 +37,104 @@
   var SLOW = APP + '?id=' + code, KEY = 'sv1_' + code;
 
   // 구글 페이지 안에서 쓰던 google.script.run 을 여기서도 쓸 수 있게 (같은 함수를 웹앱에 POST로 요청)
-  var SHIM = '<script>(function(A){function call(f,a,ok,no){var b=JSON.stringify({fn:f,args:a});fetch(A,{method:"POST",body:b,keepalive:b.length<60000,headers:{"Content-Type":"text/plain;charset=utf-8"}})' +
+  var SHIM = '<script>(function(A){var W=window;W.__inflight=0;var oF=W.fetch;W.fetch=function(){W.__inflight++;return oF.apply(this,arguments).finally(function(){W.__inflight--;});};' +
+    'var oS=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){W.__inflight++;this.addEventListener("loadend",function(){W.__inflight--;});return oS.apply(this,arguments);};' +
+    'function call(f,a,ok,no){var b=JSON.stringify({fn:f,args:a});fetch(A,{method:"POST",body:b,keepalive:b.length<60000,headers:{"Content-Type":"text/plain;charset=utf-8"}})' +
     '.then(function(r){return r.json();}).then(function(o){if(o.ok){ok&&ok(o.v);}else{no&&no(new Error(o.err));}},function(){no&&no(new Error("인터넷 연결을 확인한 뒤 다시 시도해 주세요."));});}' +
     'function R(ok,no){return new Proxy({},{get:function(_,k){if(k==="withSuccessHandler")return function(f){return R(f,no);};if(k==="withFailureHandler")return function(f){return R(ok,f);};' +
     'if(typeof k!=="string"||k==="then")return undefined;return function(){call(k,[].slice.call(arguments),ok,no);};}});}' +
     'window.google=window.google||{};window.google.script={run:R(null,null)};})(' + JSON.stringify(APP) + ');<\/script>';
 
-  var shown = '', touched = false, cur = null;
-  // 받은 화면을 전체 화면 틀(iframe)에 띄움 — 새 내용이 오면 뒤에서 그려 두었다가 바꿔 끼움
-  function show(page) {
+  var shown = '', cur = null, lastAct = 0, pending = null, checking = false;
+  var API = APP + '?api=1&id=' + encodeURIComponent(code);
+  // 지금 보고 있는 화면 상태 (고른 탭·스크롤 위치·올리는 중인지·글 쓰는 중인지)
+  function frameState() {
+    try {
+      var w = cur.contentWindow, d = w.document, a = d.activeElement;
+      var typing = !!(a && (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|file)$/i.test(a.type))));
+      var groups = [].map.call(d.querySelectorAll('.ptabs,.tabs,.subtabs'), function (g) {
+        var bs = [].slice.call(g.querySelectorAll('button'));
+        for (var i = 0; i < bs.length; i++) if (bs[i].getAttribute('aria-selected') === 'true') return i;
+        return -1;
+      });
+      return { busy: (w.__inflight || 0) > 0 || typing, groups: groups, y: w.scrollY || d.documentElement.scrollTop || 0 };
+    } catch (e) { return { busy: false, groups: [], y: 0 }; }
+  }
+  function restore(f, st) {
+    try {
+      var d = f.contentWindow.document;
+      [].forEach.call(d.querySelectorAll('.ptabs,.tabs,.subtabs'), function (g, k) {
+        var i = st.groups[k]; if (i == null || i < 0) return;
+        var b = g.querySelectorAll('button')[i];
+        if (b && b.getAttribute('aria-selected') !== 'true') b.click();
+      });
+      f.contentWindow.scrollTo(0, st.y);
+    } catch (e) {}
+  }
+  // 받은 화면을 전체 화면 틀(iframe)에 띄움 — 새 내용은 뒤에서 그려 두었다가 바꿔 끼움 (보던 탭·위치는 그대로)
+  function show(page, st) {
     var nl = page.indexOf('\n'), title = page.slice(0, nl), html = page.slice(nl + 1);
     var i = html.indexOf('<head>');
     html = i >= 0 ? html.slice(0, i + 6) + SHIM + html.slice(i + 6) : SHIM + html;
-    shown = page; touched = false;
+    shown = page;
     var f = document.createElement('iframe');
     f.title = title || '학습 현황';
-    f.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0;margin:0;padding:0;background:#f3f6f9;z-index:' + (cur ? 3 : 2);
+    f.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0;margin:0;padding:0;background:#f3f6f9;z-index:' + (cur ? 1 : 2);
     f.onload = function () {
-      if (cur && cur !== f) cur.parentNode.removeChild(cur);
-      cur = f; f.style.zIndex = 2;
+      if (st) restore(f, st);
+      setTimeout(function () {
+        if (cur && cur !== f && cur.parentNode) cur.parentNode.removeChild(cur);
+        cur = f; f.style.zIndex = 2;
+      }, st ? 60 : 0);
       document.title = title || '학습 현황';
-      try { ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(function (ev) { f.contentWindow.addEventListener(ev, function () { touched = true; }, { passive: true, once: true, capture: true }); }); } catch (e) {}
+      try { ['pointerdown', 'keydown', 'scroll', 'touchstart', 'input'].forEach(function (ev) { f.contentWindow.addEventListener(ev, function () { lastAct = Date.now(); }, { passive: true, capture: true }); }); } catch (e) {}
     };
     f.srcdoc = html;
     document.body.appendChild(f);
   }
-  function bar(page) {
-    var b = document.createElement('div');
-    b.textContent = '새 소식이 있어요 · 눌러서 새로 보기';
-    b.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#16314f;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:99999;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer';
-    b.onclick = function () { show(page); };
-    try { cur.contentDocument.body.appendChild(b); } catch (e) { document.body.appendChild(b); b.style.zIndex = 9; }
+  // 새 내용이 있으면 바로 바꿔 끼움 — 사진을 올리는 중이거나 글을 쓰는 중이면 끝날 때까지 기다림
+  function trySwap(returning) {
+    if (!pending || pending === shown) { pending = null; return; }
+    if (!cur) { show(pending); pending = null; return; }
+    var st = frameState();
+    if (st.busy) return;
+    if (!returning && Date.now() - lastAct < 15000) return;   // 막 누르는 중이면 잠깐 뒤에
+    show(pending, st); pending = null;
   }
+  function got(page, returning) {
+    if (page.indexOf('\n') < 0 || page.indexOf('<html') < 0) throw new Error('bad');
+    // 삭제·퇴원한 학생 링크: 저장해 둔 옛 화면을 지우고 바로 '없는 링크' 화면으로
+    if (page.slice(0, page.indexOf('\n')) === '학습 현황') { try { localStorage.removeItem(KEY); } catch (e) {} pending = null; show(page); return; }
+    try { localStorage.setItem(KEY, page); } catch (e) {}
+    if (page === shown) { pending = null; return; }
+    pending = page; trySwap(returning);
+  }
+  function check(returning) {
+    if (checking) return; checking = true;
+    fetch(API, { credentials: 'omit', cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (page) { checking = false; got(page, returning); })
+      .catch(function () { checking = false; });
+  }
+
   var cached = null;
   try { cached = localStorage.getItem(KEY); } catch (e) {}
   if (cached && cached.indexOf('\n') > 0) { try { show(cached); } catch (e) { cached = null; } }
 
   var done = false;
   var timer = setTimeout(function () { if (!done && !shown) location.replace(SLOW); }, 15000);
-  fetch(APP + '?api=1&id=' + encodeURIComponent(code), { credentials: 'omit' })
+  checking = true;
+  fetch(API, { credentials: 'omit' })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
-    .then(function (page) {
-      done = true; clearTimeout(timer);
-      if (page.indexOf('\n') < 0 || page.indexOf('<html') < 0) throw new Error('bad');
-      // 삭제·퇴원한 학생 링크: 저장해 둔 옛 화면을 지우고 바로 '없는 링크' 화면으로
-      if (page.slice(0, page.indexOf('\n')) === '학습 현황') { try { localStorage.removeItem(KEY); } catch (e) {} show(page); return; }
-      try { localStorage.setItem(KEY, page); } catch (e) {}
-      if (!shown) show(page);
-      else if (page !== shown) { if (!touched) show(page); else bar(page); }
-    })
-    .catch(function () { done = true; clearTimeout(timer); if (!shown) location.replace(SLOW); });
+    .then(function (page) { done = true; checking = false; clearTimeout(timer); got(page, true); })
+    .catch(function () { done = true; checking = false; clearTimeout(timer); if (!shown) location.replace(SLOW); });
+
+  // 새로고침을 누르지 않아도: 화면을 켜 둔 동안 1분마다, 다른 앱에 갔다가 돌아올 때마다 새 내용 확인
+  setInterval(function () { if (document.visibilityState === 'visible') { trySwap(false); check(false); } }, 60000);
+  setInterval(function () { if (pending && document.visibilityState === 'visible') trySwap(false); }, 5000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(true); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true); });
+  window.addEventListener('focus', function () { check(true); });
 })();
 </script>
 </body>
