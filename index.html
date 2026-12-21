@@ -10,8 +10,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="학습현황">
-<link rel="apple-touch-icon" href="icon-s2.png">
-<link rel="icon" type="image/png" href="icon-s2.png">
+<link rel="apple-touch-icon" href="icon-s3.png">
+<link rel="icon" type="image/png" href="icon-s3.png">
 <script>
 // 홈 화면에 추가: 아이콘·이름 + 주소창 없는 화면. 시작 주소는 지금 주소(학생 코드 포함) 그대로
 (function () {
@@ -19,7 +19,7 @@
     var u = location.href.split('#')[0], b = location.origin + '/';
     var mf = { name: '학습 현황', short_name: '학습현황', id: u, start_url: u, scope: b, display: 'standalone',
       background_color: '#f3f6f9', theme_color: '#16314f',
-      icons: [{ src: b + 'icon-s2.png', sizes: '192x192', type: 'image/png', purpose: 'any' }] };
+      icons: [{ src: b + 'icon-s3.png', sizes: '192x192', type: 'image/png', purpose: 'any' }] };
     var l = document.createElement('link'); l.rel = 'manifest';
     l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(mf));
     document.head.appendChild(l);
