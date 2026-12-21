@@ -58,8 +58,8 @@
   var SLOW = APP + '?t=' + code, KEY = 'tch1';
 
   // 구글 페이지 안에서 쓰던 google.script.run 을 여기서도 쓸 수 있게 (같은 함수를 웹앱에 POST로 요청)
-  var SHIM = '<script>(function(A){var W=window;W.__inflight=0;var oF=W.fetch;W.fetch=function(){W.__inflight++;return oF.apply(this,arguments).finally(function(){W.__inflight--;});};' +
-    'var oS=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){W.__inflight++;this.addEventListener("loadend",function(){W.__inflight--;});return oS.apply(this,arguments);};' +
+  var SHIM = '<script>(function(A){var W=window;W.__inflight=0;var oF=W.fetch;W.fetch=function(){W.__inflight++;W.__ifAt=Date.now();return oF.apply(this,arguments).finally(function(){W.__inflight--;});};' +
+    'var oS=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){W.__inflight++;W.__ifAt=Date.now();this.addEventListener("loadend",function(){W.__inflight--;});return oS.apply(this,arguments);};' +
     'function call(f,a,ok,no){var b=JSON.stringify({fn:f,args:a});fetch(A,{method:"POST",body:b,keepalive:b.length<60000,headers:{"Content-Type":"text/plain;charset=utf-8"}})' +
     '.then(function(r){return r.json();}).then(function(o){if(o.ok){ok&&ok(o.v);}else{no&&no(new Error(o.err));}},function(){no&&no(new Error("인터넷 연결을 확인한 뒤 다시 시도해 주세요."));});}' +
     'function R(ok,no){return new Proxy({},{get:function(_,k){if(k==="withSuccessHandler")return function(f){return R(f,no);};if(k==="withFailureHandler")return function(f){return R(ok,f);};' +
@@ -78,7 +78,7 @@
         for (var i = 0; i < bs.length; i++) if (bs[i].getAttribute('aria-selected') === 'true') return i;
         return -1;
       });
-      return { busy: (w.__inflight || 0) > 0 || typing || !!(w.__busy && w.__busy()), groups: groups, y: w.scrollY || d.documentElement.scrollTop || 0 };
+      return { busy: ((w.__inflight || 0) > 0 && Date.now() - (w.__ifAt || 0) < 90000) || typing || !!(w.__busy && w.__busy()), groups: groups, y: w.scrollY || d.documentElement.scrollTop || 0 };
     } catch (e) { return { busy: false, groups: [], y: 0 }; }
   }
   function restore(f, st) {
@@ -114,47 +114,54 @@
     document.body.appendChild(f);
   }
   // 새 내용이 있으면 바로 바꿔 끼움 — 사진을 올리는 중이거나 글을 쓰는 중이면 끝날 때까지 기다림
-  function trySwap(returning) {
+  function trySwap(returning, force) {
     if (!pending || pending === shown) { pending = null; return; }
     if (!cur) { show(pending); pending = null; return; }
     var st = frameState();
-    if (st.busy) return;
+    if (st.busy && !force) return;
     if (!returning && Date.now() - lastAct < 15000) return;   // 막 누르는 중이면 잠깐 뒤에
     show(pending, st); pending = null;
   }
-  function got(page, returning) {
+  function got(page, returning, force) {
     if (page.indexOf('\n') < 0 || page.indexOf('<html') < 0) throw new Error('bad');
     // 삭제·퇴원한 학생 링크: 저장해 둔 옛 화면을 지우고 바로 '없는 링크' 화면으로
     if (page.slice(0, page.indexOf('\n')) === '강사용-링크오류') { try { localStorage.removeItem(KEY); } catch (e) {} pending = null; show(page); return; }
-    try { localStorage.setItem(KEY, page); } catch (e) {}
+    try { localStorage.setItem(KEY, page); localStorage.setItem(KEY + '@', String(Date.now())); } catch (e) {}
     if (page === shown) { pending = null; return; }
-    pending = page; trySwap(returning);
+    pending = page; trySwap(returning, force);
   }
-  function check(returning) {
-    if (checking) return; checking = true;
-    fetch(API, { credentials: 'omit', cache: 'no-store' })
+  // 폰이 잠들었다 깨면 요청이 멈춘 채로 남을 수 있어서: 25초 넘게 걸리면 끊고 다시 확인할 수 있게
+  function check(returning, force) {
+    if (checking && Date.now() - checking < 25000) return; checking = Date.now();
+    var ac = null; try { ac = new AbortController(); setTimeout(function () { try { ac.abort(); } catch (e) {} }, 25000); } catch (e) {}
+    fetch(API, { credentials: 'omit', cache: 'no-store', signal: ac ? ac.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
-      .then(function (page) { checking = false; got(page, returning); })
+      .then(function (page) { checking = false; got(page, returning, force); })
       .catch(function () { checking = false; });
   }
 
   var cached = null;
   try { cached = localStorage.getItem(KEY); } catch (e) {}
-  if (cached && cached.indexOf('\n') > 0) { try { show(cached); } catch (e) { cached = null; } }
+  // 오랜만에 열면(30분 넘게 지난 화면) 옛 화면을 바로 띄우지 않고 새 화면을 먼저 기다림 (4초 안에 안 오면 그때 옛 화면)
+  var cAt = 0; try { cAt = +localStorage.getItem(KEY + '@') || 0; } catch (e) {}
+  var showCached = function () { if (!shown && cached && cached.indexOf('\n') > 0) { try { show(cached); } catch (e) {} } };
+  if (Date.now() - cAt < 30 * 60000) showCached(); else setTimeout(showCached, 4000);
 
   var done = false;
   var timer = setTimeout(function () { if (!done && !shown) location.replace(SLOW); }, 15000);
-  checking = true;
-  fetch(API, { credentials: 'omit' })
+  checking = Date.now();
+  fetch(API, { credentials: 'omit', cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
-    .then(function (page) { done = true; checking = false; clearTimeout(timer); got(page, true); })
+    .then(function (page) { done = true; checking = false; clearTimeout(timer); got(page, true, true); })
     .catch(function () { done = true; checking = false; clearTimeout(timer); if (!shown) location.replace(SLOW); });
 
   // 새로고침을 누르지 않아도: 화면을 켜 둔 동안 1분마다, 다른 앱에 갔다가 돌아올 때마다 새 내용 확인
   setInterval(function () { if (document.visibilityState === 'visible') { trySwap(false); check(false); } }, 60000);
   setInterval(function () { if (pending && document.visibilityState === 'visible') trySwap(false); }, 5000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(true); });
-  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true); });
+  // 다른 앱에 10분 넘게 가 있다가 돌아오면 무조건 새 화면으로 바꿔 끼움
+  var hidAt = 0;
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { hidAt = Date.now(); return; } check(true, !!hidAt && Date.now() - hidAt > 10 * 60000); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true, true); });
   window.addEventListener('focus', function () { check(true); });
 })();
 </script>
