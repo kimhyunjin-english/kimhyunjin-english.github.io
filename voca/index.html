@@ -662,6 +662,8 @@ function el(tag, cls, text){ var e=document.createElement(tag); if(cls) e.classN
 function show(id){
   trScreen(id);
   if (id==='studySetup' && window.ST && ST.book){ try{ stStarBox(); }catch(e){} }
+  if (id==='vocabSetup') setTimeout(function(){ try{ vPre(); }catch(e){} }, 0);
+  if (id==='gameSetup') setTimeout(function(){ try{ gPre(); }catch(e){} }, 0);
   var l=document.querySelectorAll('.screen');
   for(var i=0;i<l.length;i++) l[i].classList.toggle('on', l[i].id===id);
   document.documentElement.classList.toggle('blue', id==='menu'); // 첫 화면(메뉴)만 진한 파랑 배경
@@ -710,6 +712,47 @@ function call(fn, args, ok, fail){
   };
   go(1);
 }
+/* ---------- 속도: 미리 받아 두기 · 한 번 받은 자료는 폰에 저장 ---------- */
+/* 미리 받기: Day·범위를 고르는 순간 뒤에서 받아 두고, 시작을 누르면 바로 씀 (8분 안에 쓰지 않으면 버림) */
+var PF={}, PF_MS=8*60000;
+function pfKey(fn,args){ return fn+'|'+JSON.stringify(args); }
+function prefetch(fn,args){
+  var k=pfKey(fn,args), e=PF[k];
+  if (e && (e.wait || Date.now()-e.at<PF_MS)) return;
+  e=PF[k]={ wait:[], at:Date.now() };
+  call(fn, args, function(r){ e.ok=true; e.r=r; e.at=Date.now(); var w=e.wait; e.wait=null; w.forEach(function(f){ f[0](r); }); },
+    function(err){ var w=e.wait; if (PF[k]===e) delete PF[k]; w.forEach(function(f){ f[1](err); }); });
+}
+function callPre(fn,args,ok,fail){
+  var k=pfKey(fn,args), e=PF[k];
+  if (e && e.wait){ e.wait.push([function(r){ if (PF[k]===e) delete PF[k]; ok(r); }, fail]); return; }
+  if (e && e.ok && Date.now()-e.at<PF_MS){ delete PF[k]; return ok(e.r); }
+  delete PF[k]; call(fn, args, ok, fail);
+}
+/* 폰 저장: 단어장·깍두기·어법 카드처럼 잘 안 바뀌는 자료는 저장해 둔 걸 바로 보여 주고, 뒤에서 최신으로 바꿔 둠
+   (선생님이 시트를 고치면 데이터 버전이 바뀌어 저장본을 모두 버림) */
+var C_PRE='ka_c_', C_MAX=2500000;
+function cRead(k){ try{ var v=localStorage.getItem(C_PRE+k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
+function cIdx(){ try{ return JSON.parse(localStorage.getItem(C_PRE+'_idx')||'[]')||[]; }catch(e){ return []; } }
+function cWrite(k,v){
+  try{
+    var js=JSON.stringify(v); if (js.length>C_MAX/2) return;
+    var idx=cIdx().filter(function(x){ return x.k!==k; }), tot=js.length;
+    idx.forEach(function(x){ tot+=x.n||0; });
+    while (idx.length && tot>C_MAX){ var o=idx.shift(); tot-=o.n||0; localStorage.removeItem(C_PRE+o.k); }
+    idx.push({ k:k, n:js.length });
+    localStorage.setItem(C_PRE+k, js); localStorage.setItem(C_PRE+'_idx', JSON.stringify(idx));
+  }catch(e){ cPurge(); }
+}
+function cPurge(){ try{ cIdx().forEach(function(x){ localStorage.removeItem(C_PRE+x.k); }); localStorage.removeItem(C_PRE+'_idx'); }catch(e){} }
+function cVer(v){ if (!v) return; if (load('dver')!==String(v)){ cPurge(); PF={}; store('dver', String(v)); } }
+function callSaved(fn,args,ok,fail,mix){
+  var k=pfKey(fn,args), hit=cRead(k);
+  var fresh=function(r){ cWrite(k, r); };
+  if (hit!=null){ ok(mix?mix(hit):hit); call(fn, args, fresh, function(){}); return; }
+  call(fn, args, function(r){ fresh(r); ok(mix?mix(JSON.parse(JSON.stringify(r))):r); }, fail);
+}
+function mixCards(list){ return shuffle(list); }
 
 /* ---------- 학습 기록: 중간에 그만둬도 남김 · 접속 기록 · 체류 시간(화면을 보고 있던 시간) ---------- */
 var TR={ sess:null, cur:null, q:[], act:0, lastIn:Date.now(), touched:false, last:0, wait:null };
@@ -829,7 +872,7 @@ function initOk(d){
   $('goStudy').disabled = !(d.books||[]).length;
   S.dayMode = load('mode') || 'meaning';
   if (!MODES.some(function(m){ return m.id===S.dayMode; })) S.dayMode='meaning';
-  choiceList($('modeList'), MODES, S.dayMode, function(id){ S.dayMode=id; store('mode',id); });
+  choiceList($('modeList'), MODES, S.dayMode, function(id){ S.dayMode=id; store('mode',id); setTimeout(vPre, 0); });
   setKind(load('vkind')||'day');
   choiceList($('setList'), S.sets.map(function(s){
     return { id:s.name, name:s.name, tip:'퀴즈 '+s.quiz+' · 카드 '+s.cards };
@@ -876,6 +919,7 @@ var cachedInit=null;
 try{ cachedInit=JSON.parse(load('init')||'null'); }catch(e){}
 if (cachedInit && cachedInit.books) initOk(cachedInit);
 call('getInitData', [], function(d){
+  cVer(d.ver);
   store('init', JSON.stringify(d));
   S.pass = Number(d.pass)||S.pass||0;
   if (!cachedInit || $('who').classList.contains('on')) return initOk(d);
@@ -1020,22 +1064,33 @@ $('vocabStart').addEventListener('click', function(){
   if (!day) return ($('vocabMsg').textContent='Day를 고르세요.');
   $('vocabMsg').textContent=''; S.day=day; S.mode=S.dayMode; S.token='';
   btn.disabled=true; btn.textContent='시험지 받는 중';
-  call('getVocabTest', [day, S.mode, { code:S.code, cls:S.cls, name:S.name }], function(items){ done(); begin(items, '본시험'); }, fail);
+  var va=[day, S.mode, { code:S.code, cls:S.cls, name:S.name }];
+  callPre('getVocabTest', va, function(items){
+    done(); begin(items, '본시험');
+    if (!/#r\d+$/.test(day)) setTimeout(function(){ prefetch('getVocabTest', va); }, 3000); // 재시험도 바로 시작되게
+  }, fail);
 });
+/* Day·방식을 고르면 시험지를 미리 받아 둠 (범위 종합은 받는 순간 시간이 시작되므로 제외) */
+function vPre(){
+  if (S.vkind==='range' || !S.code && S.needCode) return;
+  var d=$('day') && $('day').value; if (!d) return;
+  prefetch('getVocabTest', [d, S.dayMode, { code:S.code, cls:S.cls, name:S.name }]);
+}
+$('day').addEventListener('change', function(){ setTimeout(vPre, 0); });
 
 /* ---------- 어법·구문 ---------- */
 function needSet(){ if(!S.set){ $('cardMsg').textContent='세트를 고르세요.'; return false; } $('cardMsg').textContent=''; return true; }
 $('cardQuiz').addEventListener('click', function(){
   if(!needSet()) return; S.kind='card';
   var btn=this; btn.disabled=true;
-  call('getCards', [S.set,'quiz'], function(items){ btn.disabled=false; begin(items,'본시험'); },
-    function(e){ btn.disabled=false; $('cardMsg').textContent=errText(e); });
+  callSaved('getCards', [S.set,'quiz'], function(items){ btn.disabled=false; begin(items,'본시험'); },
+    function(e){ btn.disabled=false; $('cardMsg').textContent=errText(e); }, mixCards);
 });
 $('cardStudy').addEventListener('click', function(){
   if(!needSet()) return;
   var btn=this; btn.disabled=true;
-  call('getCards', [S.set,'cards'], function(cards){ btn.disabled=false; beginFlash(cards); },
-    function(e){ btn.disabled=false; $('cardMsg').textContent=errText(e); });
+  callSaved('getCards', [S.set,'cards'], function(cards){ btn.disabled=false; beginFlash(cards); },
+    function(e){ btn.disabled=false; $('cardMsg').textContent=errText(e); }, mixCards);
 });
 
 /* ---------- 문제 화면 ---------- */
@@ -1326,7 +1381,7 @@ function kkSetupInit(){
 $('kkStart').addEventListener('click', function(){
   if (!K.set) return ($('kkMsg').textContent='세트를 고르세요.');
   var btn=this; btn.disabled=true; btn.textContent='불러오는 중';
-  call('getKk', [K.set], function(qs){
+  callSaved('getKk', [K.set], function(qs){
     btn.disabled=false; btn.textContent='풀기 시작';
     K.qs=qs; K.i=0; K.started=Date.now();
     K.vals=qs.map(function(q){ return q.blanks.map(function(){ return ''; }); });
@@ -1637,7 +1692,7 @@ var GAMES=[
 var G={ game:load('g_game')||'match', book:'', timer:null };
 function gameSetupInit(){
   if (!GAMES.some(function(g){ return g.id===G.game; })) G.game='match';
-  choiceList($('gameList'), GAMES, G.game, function(id){ G.game=id; store('g_game',id); });
+  choiceList($('gameList'), GAMES, G.game, function(id){ G.game=id; store('g_game',id); setTimeout(gPre, 0); });
   var cur=G.book||load('g_book')||S.book;
   if (!bookById(cur) || myBooks().indexOf(bookById(cur))<0) cur=myBooks().length===1?myBooks()[0].id:'';
   choiceList($('gBookList'), myBooks().map(function(b){ return { id:b.id, name:b.name, tip:(b.nd||b.days.length)+'일 · '+b.count+'단어' }; }), cur, gPickBook);
@@ -1663,13 +1718,21 @@ $('gameStart').addEventListener('click', function(){
   store('g_from_'+G.book, f); store('g_to_'+G.book, t);
   G.from=f; G.to=t; gLoad(this);
 });
+function gPre(){
+  if (!G.book || !G.game) return;
+  var f=$('gFrom').value, t=$('gTo').value; if (f && t) prefetch('getGame', [f, t, G.game]);
+}
+$('gFrom').addEventListener('change', function(){ setTimeout(gPre, 0); });
+$('gTo').addEventListener('change', function(){ setTimeout(gPre, 0); });
 function gLoad(btn){
   var bt=btn?btn.textContent:'';
   if (btn){ btn.disabled=true; btn.textContent='준비 중'; }
   $('gameMsg').textContent='';
-  call('getGame', [G.from, G.to, G.game], function(r){
+  var ga=[G.from, G.to, G.game];
+  callPre('getGame', ga, function(r){
     if (btn){ btn.disabled=false; btn.textContent=bt; }
     gBegin(r);
+    setTimeout(function(){ prefetch('getGame', ga); }, 3000); // '한 판 더'도 바로 시작되게
   }, function(e){
     if (btn){ btn.disabled=false; btn.textContent=bt; }
     $('gameMsg').textContent='게임을 불러오지 못했어요. '+errText(e);
@@ -2068,7 +2131,7 @@ $('studyStart').addEventListener('click', function(){
   if (!f||!t) return ($('studyMsg').textContent='범위를 고르세요.');
   store('st_from_'+ST.book, f); store('st_to_'+ST.book, t);
   var btn=this, bt=btn.textContent; btn.disabled=true; btn.textContent='불러오는 중'; $('studyMsg').textContent='';
-  call('getStudy', [f, t], function(r){
+  callSaved('getStudy', [f, t], function(r){
     btn.disabled=false; btn.textContent=bt; ST.src={ f:f, t:t }; stOpen(r);
   }, function(e){
     btn.disabled=false; btn.textContent=bt; $('studyMsg').textContent='단어장을 불러오지 못했어요. '+errText(e);
@@ -2152,7 +2215,7 @@ function stResume(rs){
   var ok=function(r){ $('studyMsg').textContent=''; if (rs.label) r.label=rs.label; ST.src=rs.src; stOpen(r, rs); };
   var fail=function(e){ $('studyMsg').textContent='불러오지 못했어요. '+errText(e); };
   if (rs.src.keys) call('getStudyKeys', [rs.src.keys], ok, fail);
-  else call('getStudy', [rs.src.f, rs.src.t], ok, fail);
+  else callSaved('getStudy', [rs.src.f, rs.src.t], ok, fail);
 }
 window.addEventListener('scroll', function(){ if (ST.view==='list' && $('study').classList.contains('on')) stSave(); }, { passive:true });
 document.addEventListener('visibilitychange', function(){ if (document.hidden) stSave(true); });
