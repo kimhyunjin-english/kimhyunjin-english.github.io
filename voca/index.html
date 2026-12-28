@@ -26,6 +26,8 @@ window.ghManifest=function(){
   }catch(e){}
 };
 window.ghManifest();
+/* 앱 화면을 폰에 저장해 두고 다음부터 바로 띄움 */
+if ('serviceWorker' in navigator) window.addEventListener('load', function(){ try{ navigator.serviceWorker.register('sw.js'); }catch(e){} });
 </script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -665,6 +667,7 @@ var S = { roster:{}, useRoster:false, sets:[], cls:'', name:'',
 function $(id){ return document.getElementById(id); }
 function el(tag, cls, text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
 function show(id){
+  try{ performance.mark('show:'+id); }catch(e){}
   trScreen(id);
   if (id==='studySetup' && window.ST && ST.book){ try{ stStarBox(); }catch(e){} }
   if (id==='vocabSetup') setTimeout(function(){ try{ vPre(); }catch(e){} }, 0);
@@ -889,9 +892,9 @@ function initOk(d){
   if (S.needCode && sc && sw) {
     enter(sw.cls, sw.name, sc, false, sw.books);
     // 코드가 지워졌을 때만 다시 입력하게 함 (인터넷이 잠깐 끊긴 건 무시)
-    call('login', [sc], function(w){ enter(w.cls, w.name, sc, true, w.books); }, function(e){
+    if (sc !== BOOT_CODE) call('login', [sc], function(w){ enter(w.cls, w.name, sc, true, w.books); }, function(e){
       if (/입장 코드/.test(errText(e))) { logout(); show('who'); }
-    });
+    }); // (보통은 아래 boot 한 번으로 첫 화면 정보와 코드 확인을 같이 받음)
     return;
   }
   if (S.needCode && !urlTried) {
@@ -923,8 +926,27 @@ function setUrlCode(c){
 /* 지난번 정보로 첫 화면을 바로 띄우고, 최신 정보는 뒤에서 받아 온다 */
 var cachedInit=null;
 try{ cachedInit=JSON.parse(load('init')||'null'); }catch(e){}
+/* 첫 화면 정보 + 입장 코드 확인을 서버 한 번 호출(boot)로 받음 — 처음 여는 폰도 기다림이 절반 */
+var BOOT_CODE=load('code');
 if (cachedInit && cachedInit.books) initOk(cachedInit);
-call('getInitData', [], function(d){
+if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
+function bootStart(){ call('boot', [BOOT_CODE||''], bootOk, bootFail); }
+function bootOk(b){
+  var d=b.init, w=b.who, bad=!w && BOOT_CODE && /입장 코드/.test(b.err||'');
+  if (w) { store('code', BOOT_CODE); store('who', JSON.stringify({ cls:w.cls, name:w.name, books:w.books||'' })); }
+  else if (bad) { urlTried=true; if (load('code')===BOOT_CODE) logout(); }
+  initDone(d);
+  if (cachedInit && !$('who').classList.contains('on')) {
+    if (w && S.code===BOOT_CODE) enter(w.cls, w.name, BOOT_CODE, true, w.books);
+    else if (bad && !S.code) show('who');
+  }
+}
+function bootFail(e){
+  if (cachedInit) return;
+  $('loadingText').textContent='정보를 불러오지 못했어요';
+  $('loadingSub').textContent='인터넷 연결을 확인하고 다시 열어 주세요. ('+errText(e)+')';
+}
+function initDone(d){
   cVer(d.ver);
   store('init', JSON.stringify(d));
   S.pass = Number(d.pass)||S.pass||0;
@@ -935,11 +957,7 @@ call('getInitData', [], function(d){
   choiceList($('setList'), S.sets.map(function(s){
     return { id:s.name, name:s.name, tip:'퀴즈 '+s.quiz+' · 카드 '+s.cards };
   }), S.set, function(id){ S.set=id; });
-}, function(e){
-  if (cachedInit) return;
-  $('loadingText').textContent='정보를 불러오지 못했어요';
-  $('loadingSub').textContent='선생님께 알려 주세요. ('+errText(e)+')';
-});
+}
 
 function enter(cls, name, code, quiet, books){
   S.cls=cls; S.name=name; S.code=code||''; S.allow=String(books||'');
