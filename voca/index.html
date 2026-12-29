@@ -325,7 +325,7 @@ html.sheet .stbar{border-radius:0}
 .xm .xk{color:#555;margin:-2px 0 6px;font-size:12.5px}
 .xm .xd{display:flex;gap:6px;align-items:flex-start;margin-top:5px}
 .xm .xl{flex:none;font-size:11px;font-weight:700;color:#fff;border-radius:4px;padding:1px 5px;margin-top:2px}
-.xm .l1{background:#6a4fc7}.xm .l2{background:#b3651a}.xm .l3{background:#2c6fb7}.xm .l4{background:#55606e}
+.xm .l1{background:#6a4fc7}.xm .l2{background:#b3651a}.xm .l3{background:#2c6fb7}.xm .l4{background:#55606e}.xm .l5{background:#c0392b}
 .r .rl{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#1e8a5a;border-radius:4px;padding:1px 5px;margin-right:4px;vertical-align:1px}
 .scard .e{font-family:var(--serif);font-size:18px;line-height:1.5;color:#4a4a4a;margin-top:14px;overflow-wrap:anywhere}
 .scard .e b{color:var(--ink);font-weight:600}
@@ -2062,6 +2062,7 @@ function moreHtml(x){
   if (x.def) r.push('<div class="xd"><span class="xl l1">영영</span><div>'+nl(x.def)+'</div></div>');
   if (x.der) r.push('<div class="xd"><span class="xl l2">파생어</span><div>'+nl(x.der.replace(/ \/ /g,'\n'))+'</div></div>');
   if (x.rel) r.push('<div class="xd"><span class="xl l3">관련·표현</span><div>'+nl(x.rel.replace(/ \/ /g,'\n'))+'</div></div>');
+  if (x.cdef) r.push('<div class="xd"><span class="xl l5">혼동 영영</span><div>'+nl(x.cdef)+'</div></div>');
   if (x.ex2) r.push('<div class="xd"><span class="xl l4">추가 예문</span><div>'+nl(x.ex2)+'</div></div>');
   return r.join('');
 }
