@@ -322,7 +322,7 @@ html.sheet .stbar{border-radius:0}
 .scard .word{font-size:clamp(38px,11vw,58px)}
 .scard .mean{white-space:pre-line;color:#1f5fbf}
 .xm{margin-top:6px;font-size:13px;line-height:1.55;color:#333}
-.xm .xk{color:#555;margin:-2px 0 6px;font-size:12.5px}
+.xk{color:#555;margin:2px 0 6px;font-size:12.5px;line-height:1.5}
 .xm .xd{display:flex;gap:6px;align-items:flex-start;margin-top:5px}
 .xm .xl{flex:none;font-size:11px;font-weight:700;color:#fff;border-radius:4px;padding:1px 5px;margin-top:2px}
 .xm .l1{background:#6a4fc7}.xm .l2{background:#b3651a}.xm .l3{background:#2c6fb7}.xm .l4{background:#55606e}.xm .l5{background:#c0392b}
@@ -2058,7 +2058,6 @@ function relHtml(x){
 /* 자세한 단어장(배재고 합격자반 등): 예문 해석 · 영영풀이 · 파생어 · 관련어·표현 · 추가 예문 */
 function moreHtml(x){
   var r=[], nl=function(t){ return esc(t).replace(/\n/g,'<br>'); };
-  if (x.exk) r.push('<div class="xk">'+esc(x.exk)+'</div>');
   if (x.def) r.push('<div class="xd"><span class="xl l1">영영</span><div>'+nl(x.def)+'</div></div>');
   if (x.der) r.push('<div class="xd"><span class="xl l2">파생어</span><div>'+nl(x.der.replace(/ \/ /g,'\n'))+'</div></div>');
   if (x.rel) r.push('<div class="xd"><span class="xl l3">관련·표현</span><div>'+nl(x.rel.replace(/ \/ /g,'\n'))+'</div></div>');
@@ -2343,6 +2342,7 @@ function stList(){
     bd.appendChild(hw);
     var md=el('div','m'); md.innerHTML=meanHtml(x.m); bd.appendChild(md);
     if (x.ex){ var e=el('div','e'); e.innerHTML=exHtml(x.ex, x.w); bd.appendChild(e); }
+    if (x.exk) bd.appendChild(el('div','xk', x.exk)); // 예문 해석은 예문 바로 아래
     var rt=relHtml(x); if (rt){ var rr=el('div','r'); rr.innerHTML=rt; bd.appendChild(rr); }
     var xt=moreHtml(x); if (xt){ var xx=el('div','xm'); xx.innerHTML=xt; bd.appendChild(xx); }
     r.appendChild(bd);
@@ -2384,6 +2384,7 @@ function stDraw(){
   if (ST.front==='w'){ var mb=el('div','mean'+(x.m.length>24?' small':'')); mb.innerHTML=meanHtml(x.m); b.appendChild(mb); }
   else { b.appendChild(el('div','word', x.w)); b.appendChild(sayBtn(x.w)); }
   if (x.ex){ var e=el('div','e'); e.innerHTML=exHtml(x.ex, x.w); b.appendChild(e); }
+  if (x.exk) b.appendChild(el('div','xk', x.exk)); // 예문 해석은 예문 바로 아래
   var rt=relHtml(x); if (rt){ var rr=el('div','r'); rr.innerHTML=rt; b.appendChild(rr); }
   var xt=moreHtml(x); if (xt){ var xx=el('div','xm'); xx.innerHTML=xt; b.appendChild(xx); }
   c.appendChild(b);
