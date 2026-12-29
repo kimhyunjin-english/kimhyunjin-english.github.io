@@ -321,6 +321,11 @@ html.sheet .stbar{border-radius:0}
 .scard .sb{width:100%;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
 .scard .word{font-size:clamp(38px,11vw,58px)}
 .scard .mean{white-space:pre-line;color:#1f5fbf}
+.xm{margin-top:6px;font-size:13px;line-height:1.55;color:#333}
+.xm .xk{color:#555;margin:-2px 0 6px;font-size:12.5px}
+.xm .xd{display:flex;gap:6px;align-items:flex-start;margin-top:5px}
+.xm .xl{flex:none;font-size:11px;font-weight:700;color:#fff;border-radius:4px;padding:1px 5px;margin-top:2px}
+.xm .l1{background:#6a4fc7}.xm .l2{background:#b3651a}.xm .l3{background:#2c6fb7}.xm .l4{background:#55606e}
 .r .rl{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#1e8a5a;border-radius:4px;padding:1px 5px;margin-right:4px;vertical-align:1px}
 .scard .e{font-family:var(--serif);font-size:18px;line-height:1.5;color:#4a4a4a;margin-top:14px;overflow-wrap:anywhere}
 .scard .e b{color:var(--ink);font-weight:600}
@@ -994,7 +999,17 @@ $('goStudy').addEventListener('click', function(){ studySetupInit(); show('study
 
 /* ---------- 단어 시험: 교재 → 종류 → 범위 ---------- */
 /* 이 학생(반)에게 보일 교재만: 설정의 '반 교재' 또는 학생 시트 D열 (쉼표로 구분, 이름 일부만 써도 됨) */
+/* 'OO고 합격자반' 교재는 반 이름에 그 학교(예: 배재고)가 들어간 반에만 보임 (선생님 코드는 전부) */
+function bookSeen(b){
+  var m=/^(\S+고)\s*합격자반/.exec(b.id||''); if (!m) return true;
+  var who=String(S.cls||'')+' '+String(S.name||'');
+  return who.indexOf(m[1])>=0 || /김현진|선생|관리자|테스트/.test(who);
+}
 function myBooks(){
+  var all=myBooks0(), extra=S.books.filter(function(b){ return /합격자반/.test(b.id) && bookSeen(b) && all.indexOf(b)<0; });
+  return all.filter(bookSeen).concat(extra);
+}
+function myBooks0(){
   var t=String(S.allow||'').split(/[,，\n]/).map(function(x){ return x.replace(/\s+/g,' ').trim().toLowerCase(); }).filter(String);
   if (!t.length) return S.books;
   var norm=function(x){ return String(x||'').replace(/\s+/g,' ').trim().toLowerCase(); };
@@ -2040,6 +2055,16 @@ function relHtml(x){
   if (x.conf) r.push('<span class="rl">혼동어</span>'+esc(x.conf));
   return r.join('&nbsp;&nbsp; ');
 }
+/* 자세한 단어장(배재고 합격자반 등): 예문 해석 · 영영풀이 · 파생어 · 관련어·표현 · 추가 예문 */
+function moreHtml(x){
+  var r=[], nl=function(t){ return esc(t).replace(/\n/g,'<br>'); };
+  if (x.exk) r.push('<div class="xk">'+esc(x.exk)+'</div>');
+  if (x.def) r.push('<div class="xd"><span class="xl l1">영영</span><div>'+nl(x.def)+'</div></div>');
+  if (x.der) r.push('<div class="xd"><span class="xl l2">파생어</span><div>'+nl(x.der.replace(/ \/ /g,'\n'))+'</div></div>');
+  if (x.rel) r.push('<div class="xd"><span class="xl l3">관련·표현</span><div>'+nl(x.rel.replace(/ \/ /g,'\n'))+'</div></div>');
+  if (x.ex2) r.push('<div class="xd"><span class="xl l4">추가 예문</span><div>'+nl(x.ex2)+'</div></div>');
+  return r.join('');
+}
 /* 품사: n. → 명, v. → 동 … 작은 배지로 */
 var POS_MAP={ n:'명', noun:'명', '명':'명', '명사':'명', v:'동', vt:'동', vi:'동', verb:'동', '동':'동', '동사':'동',
   a:'형', adj:'형', adjective:'형', '형':'형', '형용사':'형', ad:'부', adv:'부', adverb:'부', '부':'부', '부사':'부',
@@ -2318,6 +2343,7 @@ function stList(){
     var md=el('div','m'); md.innerHTML=meanHtml(x.m); bd.appendChild(md);
     if (x.ex){ var e=el('div','e'); e.innerHTML=exHtml(x.ex, x.w); bd.appendChild(e); }
     var rt=relHtml(x); if (rt){ var rr=el('div','r'); rr.innerHTML=rt; bd.appendChild(rr); }
+    var xt=moreHtml(x); if (xt){ var xx=el('div','xm'); xx.innerHTML=xt; bd.appendChild(xx); }
     r.appendChild(bd);
     r.appendChild(starBtn(x));
     r.addEventListener('click', function(){ if (ST.cover) r.classList.toggle('open'); });
@@ -2358,6 +2384,7 @@ function stDraw(){
   else { b.appendChild(el('div','word', x.w)); b.appendChild(sayBtn(x.w)); }
   if (x.ex){ var e=el('div','e'); e.innerHTML=exHtml(x.ex, x.w); b.appendChild(e); }
   var rt=relHtml(x); if (rt){ var rr=el('div','r'); rr.innerHTML=rt; b.appendChild(rr); }
+  var xt=moreHtml(x); if (xt){ var xx=el('div','xm'); xx.innerHTML=xt; b.appendChild(xx); }
   c.appendChild(b);
   if (ST.front==='m'){ var sb=b.querySelector('.say'); if (sb){ sb.style.position='static'; sb.style.marginTop='10px'; } }
   $('stHint').hidden=false;
