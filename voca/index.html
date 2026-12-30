@@ -938,7 +938,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v65';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v66';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -2130,11 +2130,20 @@ function pickVoice(){
   enVoice=vs.filter(function(v){ return /^en[-_]US/i.test(v.lang); })[0] || vs.filter(function(v){ return /^en/i.test(v.lang); })[0] || null;
 }
 if (TTS){ pickVoice(); try{ speechSynthesis.onvoiceschanged=pickVoice; }catch(e){} }
+/* 숙어 기호를 빼고 자연스럽게 읽기: 'keep ~ away from ...' → keep away from, '(the) chances are (that)' → the chances are that,
+   'be used to -ing' → be used to, 'A as well as B' 그대로 */
+function sayText(text){
+  return String(text).split('/')[0]
+    .replace(/[\[\]()]/g, ' ')            // 괄호는 빼고 안의 말은 읽음
+    .replace(/~|\.\.\.|…|\bsb\b|\bsth\b/gi, ' ')   // 자리 표시는 건너뜀
+    .replace(/(^|\s)-ing\b/g, ' ')        // -ing 는 소리 내지 않음
+    .replace(/\s+/g, ' ').trim();
+}
 function speak(text){
   if (!TTS) return;
   try{
     speechSynthesis.cancel();
-    var u=new SpeechSynthesisUtterance(String(text).split('/')[0].replace(/~/g,' ').trim());
+    var u=new SpeechSynthesisUtterance(sayText(text));
     u.lang='en-US'; if (enVoice) u.voice=enVoice; u.rate=0.9;
     speechSynthesis.speak(u);
   }catch(e){}
