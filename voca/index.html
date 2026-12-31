@@ -938,7 +938,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v68';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v69';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -946,8 +946,43 @@ function bookSig(){ try{ return JSON.stringify((S.books||[]).map(function(b){ re
 function refreshNow(){
   if (!load('code') && S.needCode) return;
   BOOT_CODE=load('code')||BOOT_CODE; lastBoot=Date.now();
-  var sg=bookSig();
-  call('boot', [BOOT_CODE||''], function(b){ bootOk(b); afterRefresh(b, sg); }, function(){});
+  var sg=bookSig(), dv0=load('dver');
+  call('boot', [BOOT_CODE||''], function(b){ bootOk(b); afterRefresh(b, sg); if (dv0 && load('dver')!==dv0) stLiveUpdate(); }, function(){});
+}
+/* 1분마다(화면이 켜져 있을 때) 데이터·앱 버전만 가볍게 확인 → 바뀌었으면 바로 새로 받아 옴 */
+var pinging=false;
+function pingNow(){
+  if (pinging || document.hidden || !lastBoot) return;
+  pinging=true;
+  call('ping', [], function(p){
+    pinging=false; if (!p) return;
+    if ((p.appv && p.appv!==APP_VER && !GS) || (p.dv && String(p.dv)!==load('dver'))) refreshNow();
+  }, function(){ pinging=false; });
+}
+setInterval(pingNow, 60000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) setTimeout(pingNow, 500); });
+/* 단어장을 보고 있는 중에 시트가 바뀌면: 보던 자리·순서는 그대로 두고 내용만 바꿈 */
+function stLiveUpdate(){
+  if (curScreen()!=='study' || !ST.src || ST.src.keys || !ST.src.f) return;
+  call('getStudy', [ST.src.f, ST.src.t], function(r){
+    if (curScreen()!=='study' || !r || !r.words) return;
+    try{ cWrite(pfKey('getStudy',[ST.src.f, ST.src.t]), r); }catch(e){}
+    var by={}; r.words.forEach(function(x){ by[x.key]=x; });
+    var same = r.words.length===ST.words.length && ST.words.every(function(x){ return by[x.key]; });
+    if (JSON.stringify(r.words)===JSON.stringify(ST.words)) return;
+    var y=window.scrollY;
+    ST.words=r.words; ST.label=r.label||ST.label; $('stLabel').textContent=ST.label;
+    if (same){
+      ST.list=ST.list.map(function(x){ return by[x.key]; });
+      if (ST.view==='list'){ stList(); window.scrollTo(0, y); }
+      else { ST.q=ST.q.map(function(x){ return by[x.key]; }); stTools(); if (ST.q.length && !ST.open) stDraw(); }
+    } else {
+      // 단어 목록 자체가 바뀜(새 교재로 교체 등): 처음부터 새 목록으로
+      stOrder();
+      if (ST.view==='list'){ stList(); window.scrollTo(0, 0); } else stCardStart();
+    }
+    stSave(true);
+  }, function(){});
 }
 function afterRefresh(b, sg){
   if (b && b.appv && b.appv!==APP_VER && !GS){
