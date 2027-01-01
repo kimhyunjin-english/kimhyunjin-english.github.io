@@ -685,6 +685,7 @@ function el(tag, cls, text){ var e=document.createElement(tag); if(cls) e.classN
 function show(id){
   try{ performance.mark('show:'+id); }catch(e){}
   if (window.__needReload && SAFE_SCR[id]) { window.__needReload=false; setTimeout(hardReload, 0); }
+  if (window.__needGs && SAFE_SCR[id]) { var gv=window.__needGs; window.__needGs=false; setTimeout(function(){ gsReload(gv); }, 0); }
   trScreen(id);
   if (id==='studySetup' && window.ST && ST.book){ try{ stStarBox(); }catch(e){} }
   if (id==='vocabSetup') setTimeout(function(){ try{ vPre(); }catch(e){} }, 0);
@@ -949,7 +950,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v71';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v72';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -958,7 +959,7 @@ function refreshNow(){
   if (!load('code') && S.needCode) return;
   BOOT_CODE=load('code')||BOOT_CODE; lastBoot=Date.now();
   var sg=bookSig(), dv0=load('dver');
-  call('boot', [BOOT_CODE||''], function(b){ bootOk(b); afterRefresh(b, sg); if (dv0 && load('dver')!==dv0) stLiveUpdate(); }, function(){});
+  call('boot', [BOOT_CODE||''], function(b){ bootOk(b); afterRefresh(b, sg); if (dv0 && load('dver')!==dv0){ stLiveUpdate(); setupRedraw(); } }, function(){});
 }
 /* 1분마다(화면이 켜져 있을 때) 데이터·앱 버전만 가볍게 확인 → 바뀌었으면 바로 새로 받아 옴 */
 var pinging=false;
@@ -967,7 +968,7 @@ function pingNow(){
   pinging=true;
   call('ping', [], function(p){
     pinging=false; if (!p) return;
-    if ((p.appv && p.appv!==APP_VER && !GS) || (p.dv && String(p.dv)!==load('dver'))) refreshNow();
+    if ((p.appv && p.appv!==APP_VER) || (p.dv && String(p.dv)!==load('dver'))) refreshNow();
   }, function(){ pinging=false; });
 }
 setInterval(pingNow, 60000);
@@ -995,7 +996,27 @@ function stLiveUpdate(){
     stSave(true);
   }, function(){});
 }
+function setupRedraw(){
+  var id=curScreen();
+  try{
+    if (id==='kkSetup') kkSetupInit();
+    else if (id==='studySetup') studySetupInit();
+    else if (id==='gameSetup') gameSetupInit();
+  }catch(e){}
+}
+/* 구글 주소(script.google.com)는 새 버전 화면을 받으려면 페이지를 다시 열어야 함 → 가능하면 자동으로, 안 되면 한 번 누르는 띠 */
+function gsReload(v){
+  if (window.__gsTried===v) return; window.__gsTried=v;
+  var url=API_URL+(load('code')?'?k='+encodeURIComponent(load('code')):'');
+  if ($('gsBar')) return;
+  var a=document.createElement('a'); a.id='gsBar'; a.href=url; a.target='_top';
+  a.textContent='새 버전이 나왔어요 · 여기를 눌러 새로 열기';
+  a.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99;padding:14px;border-radius:12px;background:#1f3fb4;color:#fff;font-weight:700;text-align:center;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.2)';
+  document.body.appendChild(a);
+  try{ window.top.location.href=url; }catch(e){}   // 막혀 있으면 위 띠를 눌러 새로 열면 됨
+}
 function afterRefresh(b, sg){
+  if (b && b.appv && b.appv!==APP_VER && GS){ if (SAFE_SCR[curScreen()]) gsReload(b.appv); else window.__needGs=b.appv; }
   if (b && b.appv && b.appv!==APP_VER && !GS){
     // 새 버전이 아직 GitHub에 다 안 올라갔을 수도 있으니: 1분 30초 간격으로 최대 5번까지 다시 시도
     var t={}; try{ t=JSON.parse(sessionStorage.getItem('ka_rl')||'{}')||{}; }catch(e){}
