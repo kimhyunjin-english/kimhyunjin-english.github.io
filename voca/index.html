@@ -511,8 +511,8 @@ html.sheet .stbar{border-radius:0}
     <button class="back" type="button" data-go="menu">← 처음으로</button>
     <h2>깍두기 서술형</h2>
     <div class="seg" id="kkCatSeg" hidden>
-      <button type="button" data-c="기출">기출 문제</button>
       <button type="button" data-c="추가">추가 문제</button>
+      <button type="button" data-c="기출">기출 문제</button>
     </div>
     <div class="field" id="kkTypeBox" hidden>
       <span class="lab">유형</span>
@@ -950,7 +950,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v72';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v73';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -1523,7 +1523,8 @@ function kkCatOf(x){ return x.cat==='추가' ? '추가' : '기출'; }
 function kkSetupInit(){
   var all=myKkSets(), hasAdd=all.some(function(x){ return kkCatOf(x)==='추가'; }), hasG=all.some(function(x){ return kkCatOf(x)==='기출'; });
   if (K.set){ var s0=all.filter(function(x){ return x.name===K.set; })[0]; if (s0){ K.cat=kkCatOf(s0); if (K.cat==='추가') K.type=s0.type||''; } }
-  if (K.cat!=='기출' && K.cat!=='추가') K.cat = hasG ? '기출' : '추가';
+  if (K.cat!=='기출' && K.cat!=='추가') K.cat = hasAdd ? '추가' : '기출';
+  if (K.cat==='기출' && !hasG) K.cat='추가';
   if (K.cat==='추가' && !hasAdd) K.cat='기출';
   $('kkCatSeg').hidden = !hasAdd;
   var cb=$('kkCatSeg').querySelectorAll('button');
