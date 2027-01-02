@@ -252,6 +252,12 @@ html.sheet .stbar{border-radius:0}
 .chip{font:inherit;font-size:14px;padding:7px 12px;border:1.5px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);cursor:pointer}
 .chip[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
 #kkCatSeg{margin:4px 0 18px}
+.kstat{margin:2px 0 14px;font-size:14px;color:#3b4256}
+.kstat b{color:#1f3fb4}
+.kstat .kw{color:#c0392b}
+#kkWrong{margin-bottom:10px}
+.kresume{display:block;width:100%;margin:0 0 16px;padding:14px 16px;border:2px solid #1f3fb4;border-radius:12px;background:#eef2ff;color:#1f3fb4;font-weight:700;font-size:15px;text-align:left;cursor:pointer}
+.kresume small{display:block;margin-top:3px;font-weight:500;color:#3b4256}
 #kkTypes{margin-top:6px}
 .kinst{font-size:16px;font-weight:700;line-height:1.55;margin:18px 0 12px;word-break:keep-all}
 .kpass{font-family:var(--serif);font-size:17px;line-height:1.75;padding:16px;border:1.5px solid var(--line);border-radius:12px;white-space:pre-line}
@@ -510,6 +516,7 @@ html.sheet .stbar{border-radius:0}
   <section class="screen" id="kkSetup">
     <button class="back" type="button" data-go="menu">← 처음으로</button>
     <h2>깍두기 서술형</h2>
+    <button class="kresume" id="kkResume" type="button" hidden></button>
     <div class="seg" id="kkCatSeg" hidden>
       <button type="button" data-c="추가">추가 문제</button>
       <button type="button" data-c="기출">기출 문제</button>
@@ -518,17 +525,24 @@ html.sheet .stbar{border-radius:0}
       <span class="lab">유형</span>
       <div class="sttools" id="kkTypes"></div>
     </div>
-    <div class="field">
-      <span class="lab">세트</span>
+    <p class="kstat" id="kkStat" hidden></p>
+    <div class="field" id="kkRandBox" hidden>
+      <span class="lab">무작위로 풀기 <small>· 푼 문제는 다시 안 나와요</small></span>
+      <div class="sttools" id="kkRand"></div>
+    </div>
+    <div class="field" id="kkSetBox">
+      <span class="lab" id="kkSetLab">세트</span>
       <div class="choices" id="kkList"></div>
       <p class="msg" id="kkNone" hidden>아직 올라온 문제가 없어요.</p>
     </div>
     <div class="push">
       <p class="msg" id="kkMsg"></p>
+      <button class="btn ghost" id="kkWrong" type="button" hidden></button>
       <button class="btn" id="kkStart" type="button">풀기 시작</button>
     </div>
   </section>
   <section class="screen" id="kk">
+    <button class="back" type="button" id="kkQuit">← 나가기 · 나중에 이어서 풀 수 있어요</button>
     <div class="bar"><span id="kkLabel"></span><span id="kkCount"></span></div>
     <div class="track"><i id="kkTrack"></i></div>
     <p class="kinst" id="kkInst"></p>
@@ -950,7 +964,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v73';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v74';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -1517,20 +1531,23 @@ function myKkSets(){
   return r.concat(all.filter(function(k){ return /합격자반/.test(k.name) && r.indexOf(k)<0; }));
 }
 function kkTile(){ $('goKk').hidden = !myKkSets().length; }
-var K={ set:'', qs:[], i:0, vals:[], res:[], started:0, cat:load('kk_cat')||'', type:load('kk_type')||'' };
+var K={ set:'', qs:[], i:0, vals:[], res:[], started:0, cat:load('kk_cat')||'', type:load('kk_type')||'', n:+load('kk_n')||0, pick:null, stat:null };
+var KK_NS=[3,5,7,10];
 function kkCatOf(x){ return x.cat==='추가' ? '추가' : '기출'; }
-/* 기출 문제 / 추가 문제 탭 → (추가는) 유형 → 세트 */
+/* 추가 문제 / 기출 문제 탭 → (추가) 유형(혼합 포함) → 무작위 N개 또는 세트 */
 function kkSetupInit(){
   var all=myKkSets(), hasAdd=all.some(function(x){ return kkCatOf(x)==='추가'; }), hasG=all.some(function(x){ return kkCatOf(x)==='기출'; });
   if (K.set){ var s0=all.filter(function(x){ return x.name===K.set; })[0]; if (s0){ K.cat=kkCatOf(s0); if (K.cat==='추가') K.type=s0.type||''; } }
   if (K.cat!=='기출' && K.cat!=='추가') K.cat = hasAdd ? '추가' : '기출';
-  if (K.cat==='기출' && !hasG) K.cat='추가';
   if (K.cat==='추가' && !hasAdd) K.cat='기출';
+  if (K.cat==='기출' && !hasG) K.cat='추가';
   $('kkCatSeg').hidden = !hasAdd;
   var cb=$('kkCatSeg').querySelectorAll('button');
   for (var i=0;i<cb.length;i++) cb[i].setAttribute('aria-pressed', cb[i].getAttribute('data-c')===K.cat?'true':'false');
+  var add=K.cat==='추가';
   var sets=all.filter(function(x){ return kkCatOf(x)===K.cat; });
-  var types=[]; if (K.cat==='추가') sets.forEach(function(x){ var t=x.type||'기타'; if (types.indexOf(t)<0) types.push(t); });
+  var types=[]; if (add) sets.forEach(function(x){ var t=x.type||'기타'; if (types.indexOf(t)<0) types.push(t); });
+  if (add && types.length>1) types.unshift('혼합');
   $('kkTypeBox').hidden = types.length<2;
   if (types.length){
     if (types.indexOf(K.type)<0) K.type=types[0];
@@ -1540,30 +1557,97 @@ function kkSetupInit(){
       b.addEventListener('click', function(){ K.type=t; store('kk_type', t); K.set=''; kkSetupInit(); });
       tb.appendChild(b);
     });
-    sets=sets.filter(function(x){ return (x.type||'기타')===K.type; });
+    if (K.type!=='혼합') sets=sets.filter(function(x){ return (x.type||'기타')===K.type; }); else sets=[];
   }
-  var cur=K.set && sets.some(function(x){ return x.name===K.set; }) ? K.set : (sets.length===1?sets[0].name:'');
+  // 무작위 N개 (추가 문제만)
+  $('kkRandBox').hidden=!add;
+  if (add){
+    if (!K.set && KK_NS.indexOf(K.n)<0) K.n=5;
+    if (K.type==='혼합') K.set='';
+    var rb=$('kkRand'); rb.innerHTML='';
+    KK_NS.forEach(function(n){
+      var b=el('button','chip','무작위 '+n+'개'); b.type='button'; b.setAttribute('aria-pressed', (!K.set && K.n===n)?'true':'false');
+      b.addEventListener('click', function(){ K.n=n; store('kk_n', n); K.set=''; kkSetupInit(); });
+      rb.appendChild(b);
+    });
+  }
+  $('kkSetBox').hidden = add && !sets.length;
+  $('kkSetLab').textContent = add ? '세트로 풀기' : '세트';
+  var cur=K.set && sets.some(function(x){ return x.name===K.set; }) ? K.set : (!add && sets.length===1?sets[0].name:'');
   K.set=cur;
-  var short=function(x){ if (K.cat!=='추가') return x.name; var m=/(\d+)\s*$/.exec(x.name); return m ? '세트 '+m[1] : x.name; };
-  choiceList($('kkList'), sets.map(function(x){ return { id:x.name, name:short(x), tip:(x.range?x.range+' · ':'')+x.n+'문제 · 빈칸 '+x.blanks+'개' }; }), cur, function(id){ K.set=id; });
-  $('kkNone').hidden = sets.length>0;
+  var short=function(x){ if (!add) return x.name; var m=/(\d+)\s*$/.exec(x.name); return m ? '세트 '+m[1] : x.name; };
+  choiceList($('kkList'), sets.map(function(x){ return { id:x.name, name:short(x), tip:(x.range?x.range+' · ':'')+x.n+'문제 · 빈칸 '+x.blanks+'개' }; }), cur, function(id){ K.set=id; kkSetupInit(); });
+  $('kkNone').hidden = add || sets.length>0;
   $('kkMsg').textContent='';
+  kkStatShow(); kkResumeShow();
+  if (add && !K.statBusy && (!K.stat || Date.now()-K.statAt>15000)) kkStatLoad();
+}
+function kkStatShow(){
+  var add=K.cat==='추가', st=K.stat && K.stat[K.type], p=$('kkStat'), w=$('kkWrong');
+  p.hidden=!(add && st); w.hidden=true;
+  if (!add || !st) return;
+  p.innerHTML='';
+  p.appendChild(document.createTextNode((K.type==='혼합'?'전체 유형':K.type)+' '+st.total+'문제 중 '));
+  p.appendChild(el('b',null,'푼 문제 '+st.seen+'개'));
+  if (st.wrong){ p.appendChild(document.createTextNode(' · ')); p.appendChild(el('span','kw','틀린 문제 '+st.wrong+'개')); }
+  if (st.wrong){ w.hidden=false; w.textContent='틀린 문제 다시 풀기 ('+st.wrong+'개 중 '+Math.min(st.wrong, K.n||5)+'개)'; }
+}
+function kkStatLoad(){
+  K.statBusy=true;
+  call('getKkStat', [S.code||''], function(st){ K.statBusy=false; K.stat=st; K.statAt=Date.now(); if (curScreen()==='kkSetup') kkStatShow(); }, function(){ K.statBusy=false; });
 }
 $('kkCatSeg').addEventListener('click', function(e){
   var b=e.target.closest('button'); if (!b) return;
   K.cat=b.getAttribute('data-c'); store('kk_cat', K.cat); K.set=''; kkSetupInit();
 });
+/* 문제 묶음을 받아서 풀기 시작 */
+function kkBegin(qs, label, pick){
+  K.qs=qs; K.i=0; K.started=Date.now(); K.set=pick?'':K.set; K.label=label; K.pick=pick||null;
+  K.vals=qs.map(function(q){ return q.blanks.map(function(){ return ''; }); });
+  K.res=qs.map(function(){ return null; });
+  trStart('깍두기 서술형', label, qs.length, ['kk']);
+  kkSave(); show('kk'); kkRender(0);
+}
+function kkPickGo(mode, btn){
+  var n=K.n||5, t=K.type, txt=btn.textContent;
+  btn.disabled=true; btn.textContent='불러오는 중';
+  call('getKkPick', [{ code:S.code||'', cls:S.cls, name:S.name, type:t, n:n, mode:mode }], function(r){
+    btn.disabled=false; btn.textContent=txt;
+    var label=(mode==='wrong'?'틀린 문제 다시':'무작위 '+r.qs.length+'개')+' · '+(t==='혼합'?'혼합':t);
+    if (r.reset) alertMsg(t+' 문제를 한 바퀴 다 풀었어요. 처음부터 다시 나와요.');
+    kkBegin(r.qs, label, { mode:mode, type:t, n:n });
+  }, function(e){ btn.disabled=false; btn.textContent=txt; $('kkMsg').textContent=errText(e)||'불러오지 못했어요.'; });
+}
+function alertMsg(m){ $('kkMsg').textContent=m; }
+$('kkWrong').addEventListener('click', function(){ kkPickGo('wrong', this); });
 $('kkStart').addEventListener('click', function(){
+  var btn=this;
+  if (K.cat==='추가' && !K.set) return kkPickGo('new', btn);
   if (!K.set) return ($('kkMsg').textContent='세트를 고르세요.');
-  var btn=this; btn.disabled=true; btn.textContent='불러오는 중';
+  btn.disabled=true; btn.textContent='불러오는 중';
   callSaved('getKk', [K.set], function(qs){
     btn.disabled=false; btn.textContent='풀기 시작';
-    K.qs=qs; K.i=0; K.started=Date.now();
-    K.vals=qs.map(function(q){ return q.blanks.map(function(){ return ''; }); });
-    K.res=qs.map(function(){ return null; });
-    trStart('깍두기 서술형', K.set, qs.length, ['kk']);
-    show('kk'); kkRender(0);
+    kkBegin(qs, K.set, null);
   }, function(e){ btn.disabled=false; btn.textContent='풀기 시작'; $('kkMsg').textContent=errText(e)||'불러오지 못했어요.'; });
+});
+/* 이어서 풀기: 풀던 묶음을 이 기기에 보관 (다 풀면 지움) */
+function kkKeyR(){ return 'kk_resume_'+(S.code||S.name||''); }
+function kkSave(){ try{ localStorage.setItem(kkKeyR(), JSON.stringify({ qs:K.qs, vals:K.vals, res:K.res, i:K.i, started:K.started, label:K.label, set:K.set, pick:K.pick, at:Date.now() })); }catch(e){} }
+function kkLoadR(){ try{ var r=JSON.parse(localStorage.getItem(kkKeyR())||'null'); return r && r.qs && r.qs.length ? r : null; }catch(e){ return null; } }
+function kkClearR(){ try{ localStorage.removeItem(kkKeyR()); }catch(e){} }
+function kkResumeShow(){
+  var r=kkLoadR(), b=$('kkResume');
+  if (r){ var done=r.res.filter(Boolean).length; if (done>=r.qs.length) r=null; }
+  b.hidden=!r; if (!r) return;
+  b.innerHTML=''; b.appendChild(document.createTextNode('▶ 이어서 풀기'));
+  b.appendChild(el('small',null,r.label+' · '+r.res.filter(Boolean).length+' / '+r.qs.length+' 채점함'));
+}
+$('kkResume').addEventListener('click', function(){
+  var r=kkLoadR(); if (!r) return kkResumeShow();
+  K.qs=r.qs; K.vals=r.vals; K.res=r.res; K.started=r.started; K.label=r.label; K.set=r.set||''; K.pick=r.pick||null;
+  var first=r.res.indexOf(null); if (first<0) first=r.qs.length-1;
+  trStart('깍두기 서술형', K.label, K.qs.length, ['kk']);
+  show('kk'); kkRender(first);
 });
 function kkNorm(s){ return String(s||'').toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/\s+/g,' ').replace(/[.,]$/,'').trim(); }
 /* 지문 속 (A)____ / ⓐ____ / '   (A)   ' 자리를 빈칸 표시로 */
@@ -1586,7 +1670,7 @@ function kkPassage(q, i){
 }
 function kkRender(i){
   K.i=i; var q=K.qs[i], done=!!K.res[i];
-  $('kkLabel').textContent=K.set;
+  $('kkLabel').textContent=(K.label||K.set)+(K.pick && K.pick.type==='혼합' && q.type ? ' · '+q.type : '');
   $('kkCount').textContent=(i+1)+' / '+K.qs.length;
   $('kkTrack').style.width=((i+1)/K.qs.length*100)+'%';
   $('kkInst').textContent=(q.no?q.no+'. ':'')+q.inst;
@@ -1619,8 +1703,11 @@ function kkRender(i){
   kkFill(i);
   window.scrollTo(0,0);
 }
+$('kkQuit').addEventListener('click', function(){ kkSave(); trEnd('중단'); kkSetupInit(); show('kkSetup'); });
+var kkSaveT=0;
 /* 지문 속 빈칸에 쓴 답을 같이 보여 줌 */
 function kkFill(){
+  clearTimeout(kkSaveT); kkSaveT=setTimeout(kkSave, 500);
   var i=K.i, spans=document.querySelectorAll('#kk .blk');
   for (var k=0;k<spans.length;k++){
     var j=+spans[k].getAttribute('data-b'), q=K.qs[i], v=K.vals[i][j];
@@ -1670,13 +1757,14 @@ $('kkNext').addEventListener('click', function(){
     var nd=K.res.filter(Boolean).length, ng=0, nt=0;
     K.res.forEach(function(r){ if (r) r.forEach(function(x){ nt++; if (x) ng++; }); });
     trProg(nd+' / '+K.qs.length, ng);
+    kkSave();
     return kkRender(i);
   }
-  if (i<K.qs.length-1) return kkRender(i+1);
+  if (i<K.qs.length-1){ kkRender(i+1); K.i=i+1; kkSave(); return; }
   kkFinish();
 });
 function kkFinish(){
-  trEnd('완료');
+  trEnd('완료'); kkClearR(); K.stat=null;
   var c=0, t=0, list=$('rList'); list.innerHTML='';
   var bad=[];
   K.qs.forEach(function(q, i){
@@ -1694,14 +1782,14 @@ function kkFinish(){
     list.appendChild(el('p','listhead','틀린 빈칸 '+bad.length+'개'));
     bad.forEach(function(x){
       var row=el('div','row');
-      row.appendChild(el('div','w',(x.q.no?x.q.no+'번 ':'')+(x.b.lab||'')+' '+x.b.ans.join(' / ')));
+      row.appendChild(el('div','w',(K.pick&&x.q.type?x.q.type+' ':'')+(x.q.no?x.q.no+'번 ':'')+(x.b.lab||'')+' '+x.b.ans.join(' / ')));
       row.appendChild(el('div','mine', x.v ? '내 답: '+x.v : '답을 쓰지 않았어요'));
       list.appendChild(row);
     });
   }
   $('retestBtn').hidden=true;
   show('result');
-  var pv={ code:S.code, cls:S.cls, name:S.name, set:K.set, seconds:Math.round((Date.now()-K.started)/1000),
+  var pv={ code:S.code, cls:S.cls, name:S.name, set:K.set||K.label, pick:!!K.pick, seconds:Math.round((Date.now()-K.started)/1000),
     items:K.qs.map(function(q, i){ return { key:q.key, answers:K.vals[i] }; }) };
   var go=function(){
     saveStatus('saving');
