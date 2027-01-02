@@ -964,7 +964,7 @@ if (cachedInit && cachedInit.books) initOk(cachedInit);
 if (BOOT_CODE || cachedInit) bootStart(); else urlCode(function(c){ BOOT_CODE=c||''; bootStart(); });
 function bootStart(){ lastBoot=Date.now(); call('boot', [BOOT_CODE||''], function(b){ var sg=bookSig(); bootOk(b); afterRefresh(b, sg); }, bootFail); }
 /* ---------- 앱을 켜 둔 채 다시 볼 때도 새 교재·새 버전이 자동으로 반영되게 ---------- */
-var APP_VER='v74';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
+var APP_VER='v75';            // 서버(Code.gs)의 APP_VER과 같게 올림 → 다르면 새 화면으로 바꿔 줌
 var lastBoot;   // (값은 bootStart에서 넣음 — 여기서 0으로 덮지 않게)
 var SAFE_SCR={ menu:1, who:1, vocabSetup:1, studySetup:1, gameSetup:1, cardsSetup:1, result:1, loading:1 };
 function curScreen(){ var e=document.querySelector('.screen.on'); return e ? e.id : ''; }
@@ -1593,8 +1593,8 @@ function kkStatShow(){
   if (st.wrong){ w.hidden=false; w.textContent='틀린 문제 다시 풀기 ('+st.wrong+'개 중 '+Math.min(st.wrong, K.n||5)+'개)'; }
 }
 function kkStatLoad(){
-  K.statBusy=true;
-  call('getKkStat', [S.code||''], function(st){ K.statBusy=false; K.stat=st; K.statAt=Date.now(); if (curScreen()==='kkSetup') kkStatShow(); }, function(){ K.statBusy=false; });
+  K.statBusy=true; var g=K.statGen=(K.statGen||0)+1;
+  call('getKkStat', [S.code||''], function(st){ if (g!==K.statGen) return; K.statBusy=false; K.stat=st; K.statAt=Date.now(); if (curScreen()==='kkSetup') kkStatShow(); }, function(){ K.statBusy=false; });
 }
 $('kkCatSeg').addEventListener('click', function(e){
   var b=e.target.closest('button'); if (!b) return;
@@ -1764,7 +1764,7 @@ $('kkNext').addEventListener('click', function(){
   kkFinish();
 });
 function kkFinish(){
-  trEnd('완료'); kkClearR(); K.stat=null;
+  trEnd('완료'); clearTimeout(kkSaveT); kkClearR(); K.stat=null; K.statBusy=false; K.statGen=(K.statGen||0)+1;
   var c=0, t=0, list=$('rList'); list.innerHTML='';
   var bad=[];
   K.qs.forEach(function(q, i){
@@ -1793,7 +1793,7 @@ function kkFinish(){
     items:K.qs.map(function(q, i){ return { key:q.key, answers:K.vals[i] }; }) };
   var go=function(){
     saveStatus('saving');
-    call('submitKk', [pv], function(){ saveStatus('ok'); }, function(){
+    call('submitKk', [pv], function(){ saveStatus('ok'); K.stat=null; kkStatLoad(); }, function(){
       var b=$('rSave'); b.className='rsave bad'; b.innerHTML=''; b.appendChild(document.createTextNode('결과를 아직 보내지 못했어요.'));
       var r=el('button',null,'다시 보내기'); r.type='button'; r.addEventListener('click', go); b.appendChild(r);
     });
